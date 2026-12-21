@@ -1992,14 +1992,15 @@ void main(){
     if (dov.hidden || !dv.list.length) return;
     const e=dv.list[dv.at], it=isom.items[e.k], g=(it.g||[])[e.p-1]||{s:{},l:{}}, W=it.w||2400, H=g.h||Math.round(W*0.7071);
     dSvg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-    const keys=Object.keys(g.s||{}).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+    // spool có đường ống (g.s) + spool chỉ có khung tên (g.l: spool chỉ gồm phụ kiện, không có ống để tô) -> vẫn ghi tình trạng
+    const keys=[...new Set([...Object.keys(g.s||{}),...Object.keys(g.l||{})])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
     const on=dColor && st.spOn!==0;
     let h='';
     if (on){
       // (15/12/2026) màu ống trong suốt 30% (đậm 70%) để vẫn thấy nét ống, mối hàn, kích thước bên dưới. Đổi DWG_ALPHA nếu cần.
       const pw=g.pw||4, DWG_ALPHA=0.7;
       h+=`<g opacity="${DWG_ALPHA}">`;
-      for (const k of keys){ const a=g.s[k], o=spOf(spStat(k).k); let d='';
+      for (const k of keys){ const a=(g.s||{})[k], o=spOf(spStat(k).k); let d=''; if(!a) continue;
         for (let i=0;i<a.length;i+=4) d+=`M${a[i]} ${a[i+1]}L${a[i+2]} ${a[i+3]}`;
         h+=`<path d="${d}" stroke="${o.css}" stroke-width="${(pw*2.6).toFixed(1)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`; }
       h+='</g>';
@@ -2184,6 +2185,26 @@ void main(){
       qf.value=''; };
   })();
   (async()=>{ try{ await loadSpst(); }catch(e){} })();
+
+  /* ---------- (20/12/2026) NỀN 2D = MẶT BẰNG KẾT CẤU GỌN (giống bản Piping Support) ----------
+     layout\Tao_KetCau_Layout.ps1 -> out\layout\KCAU_PSL.json -> khối KCAU: d.<sàn>.s / .ss = đường bao mặt trên dầm chính / phụ
+     (cm, hệ CAD của 2D) THAY lớp thép nền 2D các sàn SD/CD/ID/MD (bỏ COLUMN, CL). Sàn E-House giữ nền cũ. */
+  (async()=>{ try{
+    const d=await chunkJson('KCAU'); if(!d||!d.d) return;
+    for (const L of LAYOUTS){
+      const g=d.d[L.k]; if(!g||L.eh) continue;
+      let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+      const mk=a=>{ const p=new Path2D();
+        for (let i=0;i+3<a.length;i+=4){ const ax=a[i]*10,ay=a[i+1]*10,bx=a[i+2]*10,by=a[i+3]*10;
+          p.moveTo(ax,ay); p.lineTo(bx,by);
+          x1=Math.min(x1,ax,bx); x2=Math.max(x2,ax,bx); y1=Math.min(y1,ay,by); y2=Math.max(y2,ay,by); }
+        return p; };
+      L.paths={'STEEL-SEC':mk(g.ss||[]), 'STEEL':mk(g.s||[])};
+      if (x1<x2) L.bbox={x1,y1,x2,y2};
+      L.kc=1;
+    }
+    try{ if(S.mode!=='3d') draw(); }catch(e){}
+  }catch(e){ console.warn('Không tải được KCAU',e); } })();
 
   new ResizeObserver(()=>{ if(S.mode==='3d'){ size(); st.dirty=true; loop(); } }).observe(vp);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{ st.dirty=true; loop(); });
