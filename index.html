@@ -1175,7 +1175,8 @@ void main(){
     gl.uniformMatrix4fv(st.U.uVP,false,vpm.m); gl.uniform1f(st.U.uQ,st.q);
     gl.uniform3fv(st.U.uBmin,mn); gl.uniform3fv(st.U.uBmax,mx); gl.uniform3fv(st.U.uEye,vpm.b.eye);
     gl.uniform1i(st.U.uPick,pick||0);
-    const fade=false;   // (20/11/2026) bỏ "S mờ" riêng cho Structure; độ mờ giờ áp dụng cho mọi item KHÔNG được chọn (st.ghostA)
+    // (24/12/2026) Structure trong suốt như bản Piping Support (thanh "S mờ", mặc định 0.8) -> dễ nhìn hình hơn; "Làm mờ" (ghostA) chỉ áp cho item khác không được chọn
+    const fade=st.sAlpha<0.999;
     const drawDisc=(d,ci)=>{
       const c=st.ch[d.k]; if(!c||!c.vao) return;
       const all=!!st.show[d.k], fs=st.focusSet[d.k];
@@ -1206,7 +1207,7 @@ void main(){
       if (!pick){
         const bg=hex(C.canvas), light=(bg[0]+bg[1]+bg[2])/3>0.5;   // nền sáng: màu đậm hơn + đậm hơn mới thấy được
         gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(st.U.uAlpha,st.ghostA);
-        DISC.forEach((d,ci)=>{ if (st.hideRest && d.k!=='S') return; rest(d,ci,light?0.62:0); });
+        DISC.forEach((d,ci)=>{ if (st.hideRest && d.k!=='S') return; gl.uniform1f(st.U.uAlpha,d.k==='S'?st.sAlpha:st.ghostA); rest(d,ci,light?0.62:0); });
         gl.depthMask(true); gl.disable(gl.BLEND); gl.uniform1f(st.U.uAlpha,1.0);
       }
       // 2) đối tượng đang chọn: đặc, không cắt theo dải sàn
@@ -1233,7 +1234,7 @@ void main(){
       gl.uniform3fv(st.U.uBmin,[-BIG,-BIG,-BIG]); gl.uniform3fv(st.U.uBmax,[BIG,BIG,BIG]);
       DISC.forEach((d,ci)=>{ const c=st.ch[d.k], fs=st.focusSet[d.k]; if(!FOCUS_ONLY[d.k]||!c||!c.vao||!fs||!fs.length) return;
         gl.uniform3fv(st.U.uCol,d.col); gl.uniform1ui(st.U.uChunk,ci+1); gl.uniform1ui(st.U.uSel,(st.sel&&st.sel.k===d.k)?st.sel.i:0xFFFFFFFF);
-        gl.bindVertexArray(c.vao); for (const i of fs) gl.drawElements(gl.TRIANGLES,c.oCnt[i],gl.UNSIGNED_INT,c.oStart[i]*4); });
+        gl.bindVertexArray(c.vao); for (const i of fs){ gl.uniform3fv(st.U.uCol,colOf(d,c,i)); gl.drawElements(gl.TRIANGLES,c.oCnt[i],gl.UNSIGNED_INT,c.oStart[i]*4); } });
       gl.depthFunc(gl.LESS); gl.uniform3fv(st.U.uBmin,mn); gl.uniform3fv(st.U.uBmax,mx);
     }
     gl.bindVertexArray(null);
@@ -1725,17 +1726,19 @@ void main(){
       if (FOCUS_ONLY[d.k] && !st.show[d.k]){ const f=(st.focusSet[d.k]||[]).length; s=(f?f+' đang tìm':'chỉ hiện cái đang tìm')+(c.status==='loading'?' · đang tải…':''); }
       const tip = c.err ? esc(c.err) : FOCUS_ONLY[d.k] ? 'Bỏ chọn: chỉ hiện đối tượng đang tìm. Chọn: hiện tất cả.' : '';
       return `<label title="${tip}"><input type="checkbox" data-d="${d.k}" ${st.show[d.k]?'checked':''}><span class="sw" style="background:${d.css};height:10px;width:14px"></span>${d.k} · ${d.name}${FOCUS_ONLY[d.k]?' (tất cả)':''} <small style="font-family:var(--f-mono)">${s}</small></label>`; }).join('')
-      + `<label title="Độ đậm của các item KHÔNG được chọn (khi đang tìm / chọn line, drawing no)">Làm mờ <input type="range" id="sA" min="0.03" max="1" step="0.01" value="${st.ghostA}" style="width:90px"></label>`
+      + `<label title="Độ đậm của Structure (kết cấu)">S mờ <input type="range" id="sS" min="0.1" max="1" step="0.05" value="${st.sAlpha}" style="width:80px"></label>`
+      + `<label title="Độ đậm của các item KHÔNG được chọn (khi đang tìm / chọn line, drawing no)">Làm mờ<input type="range" id="sA" min="0.03" max="1" step="0.01" value="${st.ghostA}" style="width:90px"></label>`
       + `<label><input type="checkbox" id="g3" ${st.showGrid?'checked':''}><span class="sw" style="background:var(--grid)"></span>Lưới trục</label>`
       + (st.idx?`<span style="margin-left:auto;font-family:var(--f-mono);font-size:11px">NWD ${esc(String(st.idx.source.exported_at||'').slice(0,10))}</span>`:'');
     $('g3').onchange=e=>{ st.showGrid=e.target.checked?1:0; loop(); };
     $('sA').oninput=e=>{ st.ghostA=+e.target.value; saveShow(); st.dirty=true; loop(); };
+    $('sS').oninput=e=>{ st.sAlpha=+e.target.value; saveShow(); st.dirty=true; loop(); };
     el.querySelectorAll('input[data-d]').forEach(i=>i.onchange=()=>{ st.show[i.dataset.d]=i.checked?1:0; saveShow(); if(i.checked) loadChunk(i.dataset.d).catch(fail); st.dirty=true; loop(); });
     const errs=DISC.map(d=>st.ch[d.k]).filter(c=>c&&c.status==='err');
     if (errs.length) showMsg('<b>Lỗi dữ liệu 3D:</b> '+errs.map(c=>c.k+': '+esc(c.err)).join('<br>'));
   }
-  function saveShow(){ try{ localStorage.setItem('cgf3d-show3',JSON.stringify({show:st.show,ghostA:st.ghostA})); }catch(e){} }
-  try{ const s=JSON.parse(localStorage.getItem('cgf3d-show3')||'null'); if(s){ Object.assign(st.show,s.show||{}); if(s.ghostA) st.ghostA=+s.ghostA; } }catch(e){}
+  function saveShow(){ try{ localStorage.setItem('cgf3d-show3',JSON.stringify({show:st.show,ghostA:st.ghostA,sAlpha:st.sAlpha})); }catch(e){} }
+  try{ const s=JSON.parse(localStorage.getItem('cgf3d-show3')||'null'); if(s){ Object.assign(st.show,s.show||{}); if(s.ghostA) st.ghostA=+s.ghostA; if(s.sAlpha) st.sAlpha=+s.sAlpha; } }catch(e){}
 
   /* ---------- chuyển chế độ ---------- */
   function setMode(m){
